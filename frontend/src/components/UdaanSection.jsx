@@ -19,11 +19,12 @@ const edges = [
 
 import "./UdaanSection.css";
 
-export default function UdaanAbout({ registrationOpen, loading, examDate }) {
+export default function UdaanAbout({ formMode, registrationOpen, loading, examDate }) {
   const sectionRef = useRef(null);
   const navigate = useNavigate();
   const { isSignedIn } = useAuth();
   const { openSignIn } = useClerk();
+  const isJuniorMode = formMode === "junior";
 
   useEffect(() => {
     // Scroll-reveal via IntersectionObserver
@@ -55,10 +56,15 @@ export default function UdaanAbout({ registrationOpen, loading, examDate }) {
   return (
     <>
 
-      <section id="udaan-about" ref={sectionRef} aria-label="About UDAAN programme">
+      <section
+        id="udaan-about"
+        ref={sectionRef}
+        aria-label={isJuniorMode ? "About UDAAN programme" : "Student registration"}
+      >
         <div className="u-container">
-
-          {/* Header */}
+          {isJuniorMode && (
+            <>
+              {/* Header */}
           <div className="u-header u-reveal">
             <div>
               <p className="u-tag">British English School</p>
@@ -171,11 +177,14 @@ export default function UdaanAbout({ registrationOpen, loading, examDate }) {
             </div>
 
           </div>
+            </>
+          )}
 
           {/* CTA strip */}
           <div id="register-cta" className="u-cta u-reveal scroll-mt-24">
             <div>
-              <p className="u-cta-eyebrow">Selection via UDAAN Scholarship Test</p>
+              {/* <p className="u-cta-eyebrow">Selection via UDAAN Scholarship Test</p> */}
+              <p className="u-cta-eyebrow">Selection via SBTSE 2027</p>
               <h3 className="u-cta-headline">{examDate || "To Be Announced"}</h3>
               <p className="u-cta-sub">
                 One test. A lifetime of opportunity. Register your child now to secure their seat for
@@ -223,10 +232,11 @@ export default function UdaanAbout({ registrationOpen, loading, examDate }) {
             </div>
           </div>
 
-          {/* Footer tagline */}
-          <p className="u-footer-tagline u-reveal">
-            UDAAN — आपके सपनों की उड़ान, अभी से
-          </p>
+          {isJuniorMode && (
+            <p className="u-footer-tagline u-reveal">
+              UDAAN — आपके सपनों की उड़ान, अभी से
+            </p>
+          )}
 
         </div>
       </section>
