@@ -39,15 +39,9 @@ const faqItems = [
   },
   {
     id: "faq-11",
-    question: "When will the commencement of classes take place?",
+    question: "When will classes commence?",
     answer:
-      "Classes commence from the 1st week of July, and separate faculties for Science and Math will be provided for advanced study, which will help in obtaining the best ranks.\nSeparate materials will be provided according to JEE, NEET and Olympiads.",
-  },
-  {
-    id: "faq-12",
-    question: "Are there any prizes in addition to scholarships?",
-    answer:
-      "Top performers will be rewarded with exciting prizes like Smartwatches, Tablets, etc., making it a unique and early launchpad for future engineers, doctors and scientists.",
+      "For students moving to Classes 8th, 9th and 10th: Classes commence from the 1st week of April. Separate faculties for Science and Mathematics will be provided for advanced study, helping students achieve the best ranks. Separate study materials will be provided according to JEE, NEET and Olympiads.\n\nFor students moving to Class 11th: Classes commence from the last week of March.\n\nFor students moving to Class 12th: Classes commence from the 1st week of February.",
   },
 ];
 
