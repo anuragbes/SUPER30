@@ -8,7 +8,7 @@ import { logError, logActivity } from "../utils/logger.js";
 import { rejectRequest } from "../utils/rejectRequest.js";
 import { recordAuditLog } from "../utils/auditLog.js";
 
-const bannerPath = path.resolve("assets/banner1.PNG"); 
+const bannerPath = path.resolve("assets/banner1_2027.png"); 
 const addTextWatermark = (doc, text = "UDAAN") => {       // blueprint for the watermark
   const { width, height } = doc.page;
 

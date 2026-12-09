@@ -95,10 +95,33 @@ export const sendWithBrevo = async (emailData) => {
       fallback: false
     };
   } catch (error) {
-    // Send failed after we reserved a slot -- release it so the counter
-    // still only reflects confirmed sends.
-    await Settings.updateOne({}, { $inc: { "brevo.count": -1 } });
-    logEmail("EMAIL_FAILED", { provider: "brevo", to: emailData.to, error: error.message });
-    throw error;
-  }
+  await Settings.updateOne(
+    { "brevo.date": today },
+    { $inc: { "brevo.count": -1 } }
+  );
+
+  const errorDetails = {
+    message: error.message,
+    name: error.name,
+    code: error.code,
+    status: error.status || error.statusCode,
+    responseBody: error.response?.body,
+    responseData: error.response?.data,
+    responseStatus: error.response?.status,
+    body: error.body,
+  };
+
+  console.error(
+    "[BREVO API ERROR]",
+    JSON.stringify(errorDetails, null, 2)
+  );
+
+  logEmail("EMAIL_FAILED", {
+    provider: "brevo",
+    to: emailData.to,
+    error: JSON.stringify(errorDetails),
+  });
+
+  throw error;
+}
 };
