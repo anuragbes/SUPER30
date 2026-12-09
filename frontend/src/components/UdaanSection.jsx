@@ -65,118 +65,118 @@ export default function UdaanAbout({ formMode, registrationOpen, loading, examDa
           {isJuniorMode && (
             <>
               {/* Header */}
-          <div className="u-header u-reveal">
-            <div>
-              <p className="u-tag">British English School</p>
-              <h2 className="u-headline">
-                UDAAN<br />
-                <em>Where Early Beginnings</em><br />
-                Create Extraordinary Results
-              </h2>
-            </div>
-            <div className="u-header-right">
-              <span className="u-programme-badge">
-                Integrated Schooling + Coaching &nbsp;·&nbsp; Class 8, 9 &amp; 10
-              </span>
-              <p className="u-intro text-justify">
-                At British School Gurukul, the journey to IIT and AIIMS doesn't begin in Class 11 — it
-                begins the moment a young mind is ready to think bigger.{" "}
-                <strong>UDAAN</strong> is our flagship integrated programme that blends regular school
-                education with early IIT-JEE &amp; NEET preparation under one roof — introducing Class 11
-                &amp; 12 concepts while your child is still in Class 8, 9, or 10.
-              </p>
-              <p className="u-intro">
-                No more juggling school and coaching separately.{" "}
-                <strong>One campus. One vision. One goal</strong> — your child's success.
-              </p>
-              <p className="u-tagline">
-                Champions aren't made in the final year. They're built years in advance.
-              </p>
-            </div>
-          </div>
-
-          {/* Divider */}
-          <div className="u-divider u-reveal">
-            <div className="u-divider-line" />
-            <div className="u-divider-dot" />
-            <div className="u-divider-line" />
-          </div>
-
-          {/* Body */}
-          <div className="u-body">
-
-            {/* Left column */}
-            <div>
-              {/* Scholarship */}
-              <div className="u-scholarship u-reveal">
-                <span className="u-scholarship-badge">The UDAAN Scholarship</span>
-                <h3 className="u-scholarship-title">
-                  Up to 100% Scholarship<br />+ Free Residential Support
-                </h3>
-                <ul className="u-benefit-list">
-                  {[
-                    { label: "Scholarships up to 100%", desc: "on tuition for selected students" },
-                    { label: "Free Lodging", desc: "comfortable residential facility, completely free" },
-                    { label: "Free Fooding", desc: "nutritious meals, fully taken care of" },
-                  ].map((b) => (
-                    <li key={b.label} className="u-benefit-item">
-                      <span className="u-benefit-icon">
-                        <svg viewBox="0 0 10 10">
-                          <polyline points="1.5,5.5 4,8 8.5,2" />
-                        </svg>
-                      </span>
-                      <span className="u-benefit-text">
-                        <strong>{b.label}</strong> — {b.desc}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="u-focus-note">
-                  So your child focuses on just one thing: achieving their dream.
-                </p>
-              </div>
-
-              {/* Duration tracks */}
-              <div className="u-reveal">
-                <p className="u-section-label">Programme Duration — Based on Entry Class</p>
-                <div className="u-tracks">
-                  {tracks.map((t) => (
-                    <div key={t.cls} className="u-track">
-                      <span className="u-track-class">{t.cls}</span>
-                      {/* <span className="u-track-arrow">→</span> */}
-                      <div className="u-track-desc">
-                        <strong>{t.years}</strong>
-                        {t.note}
-                      </div>
-                    </div>
-                  ))}
+              <div className="u-header u-reveal">
+                <div>
+                  <p className="u-tag">British English School</p>
+                  <h2 className="u-headline">
+                    UDAAN<br />
+                    <em>Where Early Beginnings</em><br />
+                    Create Extraordinary Results
+                  </h2>
                 </div>
-                <p className="u-track-note">
-                  Every track leads to the same destination — a confident, exam-ready student walking
-                  into JEE/NEET years ahead of the competition.
-                </p>
+                <div className="u-header-right">
+                  <span className="u-programme-badge">
+                    Integrated Schooling + Coaching &nbsp;·&nbsp; Class 8, 9 &amp; 10
+                  </span>
+                  <p className="u-intro text-justify">
+                    At British School Gurukul, the journey to IIT and AIIMS doesn't begin in Class 11 — it
+                    begins the moment a young mind is ready to think bigger.{" "}
+                    <strong>UDAAN</strong> is our flagship integrated programme that blends regular school
+                    education with early IIT-JEE &amp; NEET preparation under one roof — introducing Class 11
+                    &amp; 12 concepts while your child is still in Class 8, 9, or 10.
+                  </p>
+                  <p className="u-intro">
+                    No more juggling school and coaching separately.{" "}
+                    <strong>One campus. One vision. One goal</strong> — your child's success.
+                  </p>
+                  <p className="u-tagline">
+                    Champions aren't made in the final year. They're built years in advance.
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {/* Right column */}
-            <div className="u-reveal">
-              <h3 className="u-edges-title">
-                Why UDAAN gives your child<br />the winning edge
-              </h3>
-              <div className="u-edges">
-                {edges.map((e) => (
-                  <div key={e.num} className="u-edge">
-                    <span className="u-edge-num">{e.num}</span>
-                    <div>
-                      <p className="u-edge-name">{e.name}</p>
-                      <p className="u-edge-desc">{e.desc}</p>
-                    </div>
+              {/* Divider */}
+              <div className="u-divider u-reveal">
+                <div className="u-divider-line" />
+                <div className="u-divider-dot" />
+                <div className="u-divider-line" />
+              </div>
+
+              {/* Body */}
+              <div className="u-body">
+
+                {/* Left column */}
+                <div>
+                  {/* Scholarship */}
+                  <div className="u-scholarship u-reveal">
+                    <span className="u-scholarship-badge">The UDAAN Scholarship</span>
+                    <h3 className="u-scholarship-title">
+                      Up to 100% Scholarship<br />+ Free Residential Support
+                    </h3>
+                    <ul className="u-benefit-list">
+                      {[
+                        { label: "Scholarships up to 100%", desc: "on tuition for selected students" },
+                        { label: "Free Lodging", desc: "comfortable residential facility, completely free" },
+                        { label: "Free Fooding", desc: "nutritious meals, fully taken care of" },
+                      ].map((b) => (
+                        <li key={b.label} className="u-benefit-item">
+                          <span className="u-benefit-icon">
+                            <svg viewBox="0 0 10 10">
+                              <polyline points="1.5,5.5 4,8 8.5,2" />
+                            </svg>
+                          </span>
+                          <span className="u-benefit-text">
+                            <strong>{b.label}</strong> — {b.desc}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="u-focus-note">
+                      So your child focuses on just one thing: achieving their dream.
+                    </p>
                   </div>
-                ))}
-              </div>
-            </div>
 
-          </div>
+                  {/* Duration tracks */}
+                  <div className="u-reveal">
+                    <p className="u-section-label">Programme Duration — Based on Entry Class</p>
+                    <div className="u-tracks">
+                      {tracks.map((t) => (
+                        <div key={t.cls} className="u-track">
+                          <span className="u-track-class">{t.cls}</span>
+                          {/* <span className="u-track-arrow">→</span> */}
+                          <div className="u-track-desc">
+                            <strong>{t.years}</strong>
+                            {t.note}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="u-track-note">
+                      Every track leads to the same destination — a confident, exam-ready student walking
+                      into JEE/NEET years ahead of the competition.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right column */}
+                <div className="u-reveal">
+                  <h3 className="u-edges-title">
+                    Why UDAAN gives your child<br />the winning edge
+                  </h3>
+                  <div className="u-edges">
+                    {edges.map((e) => (
+                      <div key={e.num} className="u-edge">
+                        <span className="u-edge-num">{e.num}</span>
+                        <div>
+                          <p className="u-edge-name">{e.name}</p>
+                          <p className="u-edge-desc">{e.desc}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
             </>
           )}
 
@@ -184,7 +184,7 @@ export default function UdaanAbout({ formMode, registrationOpen, loading, examDa
           <div id="register-cta" className="u-cta u-reveal scroll-mt-24">
             <div>
               {/* <p className="u-cta-eyebrow">Selection via UDAAN Scholarship Test</p> */}
-              <p className="u-cta-eyebrow">Selection via SBTSE 2027</p>
+              <p className="u-cta-eyebrow">Selection via SBTSE (UDAAN) 2027</p>
               <h3 className="u-cta-headline">{examDate || "To Be Announced"}</h3>
               <p className="u-cta-sub">
                 One test. A lifetime of opportunity. Register your child now to secure their seat for

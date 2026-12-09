@@ -1,7 +1,6 @@
 import { axiosInstance } from "@/lib/axios";
 
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Button } from "@/components/ui/button";
@@ -18,29 +17,22 @@ import {
   X,
   CheckCircle,
   XCircle,
-  ArrowUpRight,
   Activity,
   ShieldAlert,
-  Download,
   List,
   Settings,
-  Shield,
-  GraduationCap,
-  Image,
   Send
 } from "lucide-react";
 import ActionCard from "@/components/ActionCard";
 import { SkeletonStatCard, SkeletonChart } from "@/components/SkeletonCard";
 
 export default function Dashboard() {
-  const navigate = useNavigate();
   const [loadingReset, setLoadingReset] = useState(false);
   const [loadingRoll, setLoadingRoll] = useState(false);
   const [loadingRemoveRoll, setLoadingRemoveRoll] = useState(false);
   const [loading, setLoading] = useState(false);
   const [order, setOrder] = useState("alphabetical");
   const [removeStream, setRemoveStream] = useState("PCM");
-  const [removeClass, setRemoveClass] = useState("Class 8");
   const [stats, setStats] = useState(null);
   const [summary, setSummary] = useState(null);
   const [dashboardError, setDashboardError] = useState(false);
@@ -48,7 +40,6 @@ export default function Dashboard() {
   const [lastDate, setLastDate] = useState("");
   const [resultDate, setResultDate] = useState("");
   const [registrationOpen, setRegistrationOpen] = useState(true);
-  const [formMode, setFormMode] = useState("senior");
 
 
   const COLORS = [
@@ -70,7 +61,6 @@ export default function Dashboard() {
       setLastDate(res.data.lastDateToRegister || "");
       setResultDate(res.data.resultDate || "");
       setRegistrationOpen(res.data.registrationOpen ?? true);
-      setFormMode(res.data.formMode || "senior");
     } catch (error) {
       console.error("Failed to fetch exam settings:", error);
     }
@@ -83,7 +73,6 @@ export default function Dashboard() {
         lastDateToRegister: lastDate,
         resultDate,
         registrationOpen,
-        formMode,
       };
 
       await axiosInstance.post(`/api/admin/exam-settings`, payload);
@@ -175,7 +164,7 @@ export default function Dashboard() {
       setLoadingRoll(true);
       const payload = { order };
       await axiosInstance.post(`/api/admin/generate-rollno`, payload);
-      toast.success(`Roll numbers generated (${formMode === "junior" ? "by class" : "by stream"}) — order: ${order}`);
+      toast.success(`Roll numbers generated successfully — order: ${order}`);
       fetchDashboardData();
     } catch {
       toast.error("Failed to generate roll numbers");
@@ -185,35 +174,40 @@ export default function Dashboard() {
   };
 
   const removeRollNo = async () => {
-    const isJunior = formMode === "junior";
-    const label = isJunior ? removeClass : removeStream;
+  const isStream = removeStream === "PCM" || removeStream === "PCB";
+  const label = removeStream;
 
-    if (!label) {
-      toast.warning(isJunior ? "Please select a class." : "Please select a stream.");
-      return;
-    }
+  if (!label) {
+    toast.warning("Please select a class transition or stream.");
+    return;
+  }
 
-    if (
-      !window.confirm(
-        `Are you sure you want to remove all roll numbers for ${label}? This will clear roll numbers from both database and Google Sheet.`,
-      )
-    ) {
-      return;
-    }
+  if (
+    !window.confirm(
+      `Are you sure you want to remove all roll numbers for ${label}? This will clear roll numbers from both database and Google Sheet.`
+    )
+  ) {
+    return;
+  }
 
-    try {
-      setLoadingRemoveRoll(true);
-      const payload = isJunior ? { classGroup: removeClass } : { stream: removeStream };
-      await axiosInstance.post(`/api/admin/remove-rollno`, payload);
-      toast.success(`Roll numbers removed for ${label}`);
-      fetchDashboardData();
-    } catch (error) {
-      toast.error("Failed to remove roll numbers");
-      console.error(error);
-    } finally {
-      setLoadingRemoveRoll(false);
-    }
-  };
+  try {
+    setLoadingRemoveRoll(true);
+
+    const payload = isStream
+      ? { stream: removeStream }
+      : { classGroup: removeStream };
+
+    await axiosInstance.post(`/api/admin/remove-rollno`, payload);
+
+    toast.success(`Roll numbers removed for ${label}`);
+    fetchDashboardData();
+  } catch (error) {
+    toast.error("Failed to remove roll numbers");
+    console.error(error);
+  } finally {
+    setLoadingRemoveRoll(false);
+  }
+};
 
   const clearDatabase = async () => {
     if (
@@ -346,10 +340,6 @@ export default function Dashboard() {
                   )}
                   Registration {registrationOpen ? "Open" : "Closed"}
                 </span>
-                <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary">
-                  <GraduationCap className="w-3 h-3 mr-1" />
-                  Mode: {formMode === "junior" ? "Junior (8-10)" : "Senior (11-12)"}
-                </span>
               </div>
             </div>
             
@@ -373,133 +363,90 @@ export default function Dashboard() {
           <div>
             <h2 className="text-lg font-semibold text-foreground mb-4">Statistics</h2>
             {loading ? (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${formMode === "junior" ? "lg:grid-cols-6" : "lg:grid-cols-5"} gap-4`}>
-                {Array(formMode === "junior" ? 6 : 5).fill(0).map((_, i) => <SkeletonStatCard key={i} />)}
-              </div>
-            ) : summary ? (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${formMode === "junior" ? "lg:grid-cols-6" : "lg:grid-cols-5"} gap-4`}>
-                <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                  <div className="flex justify-between items-start">
-                    <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                      <Users className="w-5 h-5 text-primary" />
+  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+    {Array(8).fill(0).map((_, i) => (
+      <SkeletonStatCard key={i} />
+    ))}
+  </div>
+              ) : summary ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {[
+                    {
+                      title: "Total Students",
+                      value: summary.totalStudents || 0,
+                      label: "Live",
+                      icon: <Users className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "7th to 8th",
+                      value: summary.classMovingCounts?.["7th to 8th"] || 0,
+                      label: "Transition",
+                      icon: <BookOpen className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "8th to 9th",
+                      value: summary.classMovingCounts?.["8th to 9th"] || 0,
+                      label: "Transition",
+                      icon: <BookOpen className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "9th to 10th",
+                      value: summary.classMovingCounts?.["9th to 10th"] || 0,
+                      label: "Transition",
+                      icon: <BookOpen className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "PCM Students",
+                      value: summary.pcmCount || 0,
+                      label: "Stream",
+                      icon: <BookOpen className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "PCB Students",
+                      value: summary.pcbCount || 0,
+                      label: "Stream",
+                      icon: <BookOpen className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "Admit Cards Generated",
+                      value: summary.admitCardGenerated || 0,
+                      label: "Ready",
+                      icon: <FileText className="w-5 h-5 text-primary" />,
+                    },
+                    {
+                      title: "Admit Cards Sent",
+                      value: summary.admitCardSent || 0,
+                      label: "Sent",
+                      icon: <Send className="w-5 h-5 text-primary" />,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.title}
+                      className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
+                          {item.icon}
+                        </div>
+                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">
+                          {item.label}
+                        </span>
+                      </div>
+
+                      <div>
+                        <p className="text-2xl font-bold text-foreground">
+                          {item.value}
+                        </p>
+                        <h3 className="text-sm font-medium text-muted-foreground mt-1">
+                          {item.title}
+                        </h3>
+                      </div>
                     </div>
-                    <span className="text-xs font-semibold text-green-600 bg-green-50 px-2 py-1 rounded-md">Live</span>
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold text-foreground">{summary.totalStudents}</p>
-                    <h3 className="text-sm font-medium text-muted-foreground mt-1">Total Students</h3>
-                  </div>
+                  ))}
                 </div>
-
-                {formMode === "junior" ? (
-                  <>
-                    <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                      <div className="flex justify-between items-start">
-                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                          <BookOpen className="w-5 h-5 text-primary" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">Class</span>
-                      </div>
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">{summary.class8Count || 0}</p>
-                        <h3 className="text-sm font-medium text-muted-foreground mt-1">Class 8 Students</h3>
-                      </div>
-                    </div>
-                    <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                      <div className="flex justify-between items-start">
-                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                          <BookOpen className="w-5 h-5 text-primary" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">Class</span>
-                      </div>
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">{summary.class9Count || 0}</p>
-                        <h3 className="text-sm font-medium text-muted-foreground mt-1">Class 9 Students</h3>
-                      </div>
-                    </div>
-                    <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                      <div className="flex justify-between items-start">
-                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                          <BookOpen className="w-5 h-5 text-primary" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">Class</span>
-                      </div>
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">{summary.class10Count || 0}</p>
-                        <h3 className="text-sm font-medium text-muted-foreground mt-1">Class 10 Students</h3>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                      <div className="flex justify-between items-start">
-                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                          <BookOpen className="w-5 h-5 text-primary" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">Stream</span>
-                      </div>
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">{summary.pcmCount}</p>
-                        <h3 className="text-sm font-medium text-muted-foreground mt-1">PCM Students</h3>
-                      </div>
-                    </div>
-
-                    <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                      <div className="flex justify-between items-start">
-                        <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                          <BookOpen className="w-5 h-5 text-primary" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground bg-muted px-2 py-1 rounded-md">Stream</span>
-                      </div>
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">{summary.pcbCount}</p>
-                        <h3 className="text-sm font-medium text-muted-foreground mt-1">PCB Students</h3>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                  <div className="flex justify-between items-start">
-                    <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                      <FileText className="w-5 h-5 text-primary" />
-                    </div>
-                    <span className="text-xs font-semibold text-primary bg-primary/10 px-2 py-1 rounded-md">Ready</span>
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold text-foreground">{summary.admitCardGenerated}</p>
-                    <h3 className="text-sm font-medium text-muted-foreground mt-1">Admit Cards Generated</h3>
-                  </div>
-                </div>
-
-                <div className="bg-card p-5 rounded-2xl shadow-sm border border-border flex flex-col gap-4 hover:shadow-md transition group">
-                  <div className="flex justify-between items-start">
-                    <div className="p-2.5 bg-primary/10 rounded-xl group-hover:bg-primary/20 transition-colors">
-                      <Send className="w-5 h-5 text-primary" />
-                    </div>
-                    <span className="text-xs font-semibold text-primary bg-primary/10 px-2 py-1 rounded-md">Sent</span>
-                  </div>
-                  <div>
-                    <p className="text-2xl font-bold text-foreground">{summary.admitCardSent || 0}</p>
-                    <h3 className="text-sm font-medium text-muted-foreground mt-1 mb-2">Admit Cards Sent</h3>
-                    
-                    {/* <div className="flex items-center gap-3 text-xs text-muted-foreground bg-muted/30 p-2 rounded-lg border border-border">
-                      <div className="flex items-center gap-1">
-                        <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                        <span>Brevo: <strong className="text-foreground">{summary.sentViaBrevo || 0}</strong></span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-                        <span>Resend: <strong className="text-foreground">{summary.sentViaResend || 0}</strong></span>
-                      </div>
-                    </div> */}
-                  </div>
-                </div>
-              </div>
-            ) : dashboardError ? (
-              renderDashboardError()
-            ) : null}
+              ) : dashboardError ? (
+                renderDashboardError()
+              ) : null}
           </div>
 
           {/* 3. QUICK ACTIONS SECTION */}
@@ -606,7 +553,7 @@ export default function Dashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <ActionCard
                     title="Generate Roll Numbers"
-                    description={formMode === "junior" ? "Assign roll numbers by class" : "Assign roll numbers by stream"}
+                    description="Assign roll numbers based on class transition and stream"
                     buttonLabel={loadingRoll ? "Generating..." : "Generate Roll Numbers"}
                     onClick={generateRollNo}
                     disabled={loadingRoll}
@@ -627,38 +574,32 @@ export default function Dashboard() {
 
                   <ActionCard
                     title="Remove Roll Numbers"
-                    description={formMode === "junior" ? "Clear roll numbers for a class" : "Clear roll numbers for a stream"}
+                    description="Clear roll numbers for a specific class transition or stream"
                     buttonLabel={loadingRemoveRoll ? "Removing..." : "Remove Roll Numbers"}
                     onClick={removeRollNo}
                     disabled={loadingRemoveRoll}
                     variant="destructive"
                     icon={<X size={20} />}
                   >
-                    <label htmlFor="removeRollGroup" className="text-sm font-medium text-foreground block">
-                      {formMode === "junior" ? "Select Class" : "Select Stream"}
+                    <label
+                      htmlFor="removeRollGroup"
+                      className="text-sm font-medium text-foreground block"
+                    >
+                      Select Transition or Stream
                     </label>
-                    {formMode === "junior" ? (
-                      <select
-                        id="removeRollGroup"
-                        value={removeClass}
-                        onChange={(e) => setRemoveClass(e.target.value)}
-                        className="border border-input bg-background rounded-md p-2 w-full mt-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-                      >
-                        <option value="Class 8">Class 8</option>
-                        <option value="Class 9">Class 9</option>
-                        <option value="Class 10">Class 10</option>
-                      </select>
-                    ) : (
-                      <select
-                        id="removeRollGroup"
-                        value={removeStream}
-                        onChange={(e) => setRemoveStream(e.target.value)}
-                        className="border border-input bg-background rounded-md p-2 w-full mt-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-                      >
-                        <option value="PCM">PCM</option>
-                        <option value="PCB">PCB</option>
-                      </select>
-                    )}
+
+                    <select
+                      id="removeRollGroup"
+                      value={removeStream}
+                      onChange={(e) => setRemoveStream(e.target.value)}
+                      className="border border-input bg-background rounded-md p-2 w-full mt-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    >
+                      <option value="PCM">PCM</option>
+                      <option value="PCB">PCB</option>
+                      <option value="7th to 8th">7th to 8th</option>
+                      <option value="8th to 9th">8th to 9th</option>
+                      <option value="9th to 10th">9th to 10th</option>
+                    </select>
                   </ActionCard>
                 </div>
               </div>
@@ -669,30 +610,6 @@ export default function Dashboard() {
                   <Settings className="w-4 h-4" /> System Configuration
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <ActionCard
-                    title={formMode === "junior" ? "Switch to Senior" : "Switch to Junior"}
-                    description="Switch between Junior (8-10) and Senior (11-12)"
-                    buttonLabel={formMode === "junior" ? "Switch to Senior" : "Switch to Junior"}
-                    onClick={async () => {
-                      const newMode = formMode === "junior" ? "senior" : "junior";
-                      try {
-                        await axiosInstance.post(`/api/admin/exam-settings`, { formMode: newMode });
-                        toast.success(`Switched to ${newMode === "junior" ? "Junior" : "Senior"} mode!`);
-                        setFormMode(newMode);
-                        await fetchExamSettings();
-                      } catch (error) {
-                        toast.error("Failed to switch mode");
-                        console.error(error);
-                      }
-                    }}
-                    variant={formMode === "junior" ? "default" : "warning"}
-                    icon={<BookOpen size={20} />}
-                  >
-                    <p className="text-xs text-muted-foreground">
-                      Current Mode: <strong>{formMode === "junior" ? "Junior (Class 8-10)" : "Senior (Class 11-12)"}</strong>
-                    </p>
-                  </ActionCard>
-
                   <ActionCard
                     title="Open Google Sheet"
                     description="View live student registration data"
@@ -714,12 +631,12 @@ export default function Dashboard() {
               <h2 className="text-lg font-semibold text-foreground mb-4">Analytics Overview</h2>
               {loading ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {Array(6).fill(0).map((_, i) => <SkeletonChart key={i} />)}
+                  {Array(7).fill(0).map((_, i) => <SkeletonChart key={i} />)}
                 </div>
               ) : stats ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                   {renderPieChart("Gender Distribution", stats.gender, true)}
-                  {formMode !== "junior" && renderPieChart("Stream", stats.stream, true)}
+                  {renderPieChart("Stream", stats.stream, true)}
                   {renderPieChart("Target Exam", stats.target, true)}
                   {renderPieChart("Class", stats.classMoving, false)}
                   {renderPieChart("Test Centre", stats.testCentre, false)}

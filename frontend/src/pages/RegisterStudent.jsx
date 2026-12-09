@@ -1,11 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
-import { RotateCcw } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import "../App.css";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import FormSection from "@/components/FormSection";
@@ -13,7 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FileUpload } from "@/components/FileUpload";
 import { useUser, useAuth } from "@clerk/clerk-react";
 import { compressPassport, compressIdentity } from "../utils/imageCompression";
-import { useRegistrationMode, REGISTRATION_MODE_STATUS } from "@/hooks/useRegistrationMode";
 
 // Drafts are scoped per Clerk user (not one shared global key) so one
 // user's in-progress data can never surface in another user's session on a
@@ -35,10 +33,37 @@ export default function RegisterStudent() {
       const saved = localStorage.getItem(getDraftKey(user.id));
       if (!saved) return null;
       const parsed = JSON.parse(saved);
+
       if (!parsed.savedAt || Date.now() - parsed.savedAt > DRAFT_TTL_MS) {
         localStorage.removeItem(getDraftKey(user.id));
         return null;
       }
+
+      // Normalize legacy class transition values in saved drafts
+      const validTransitions = [
+        "7th to 8th",
+        "8th to 9th",
+        "9th to 10th",
+        "10th to 11th",
+        "11th to 12th",
+      ];
+
+      if (parsed.formData && typeof parsed.formData === "object") {
+        const classMoving = validTransitions.includes(parsed.formData.classMoving)
+          ? parsed.formData.classMoving
+          : "7th to 8th";
+
+        parsed.formData = {
+          ...parsed.formData,
+          classMoving,
+          ...(
+            ["7th to 8th", "8th to 9th", "9th to 10th"].includes(classMoving)
+              ? { stream: "" }
+              : {}
+          ),
+        };
+      }
+
       return parsed;
     } catch (e) {
       console.error("Failed to parse saved draft", e);
@@ -46,25 +71,53 @@ export default function RegisterStudent() {
     }
   };
 
-  const draft = getInitialDraft();
-
-  const [customSchool, setCustomSchool] = useState(draft?.customSchool || "");
+  const [customSchool, setCustomSchool] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
-  const [formData, setFormData] = useState(draft?.formData || {
+
+  const [formData, setFormData] = useState({
     permanentAddress: "",
     presentAddress: "",
     studentMobile: "",
   });
-  const [scholarship, setScholarship] = useState(draft?.scholarship || false);
-  const [sameAsPermanent, setSameAsPermanent] = useState(draft?.sameAsPermanent || false);
+
+  const [scholarship, setScholarship] = useState(false);
+  const [sameAsPermanent, setSameAsPermanent] = useState(false);
+
+  // Track which user's draft has finished loading
+  const [draftLoadedForUserId, setDraftLoadedForUserId] = useState(null);
   const [passportPhoto, setPassportPhoto] = useState(null);
   const [identityPhoto, setIdentityPhoto] = useState(null);
   const [registeredStudents, setRegisteredStudents] = useState([]);
 
   const backendURL = import.meta.env.VITE_BACKEND_URL;
 
-  const { status: formModeStatus, formMode, retry: retryFormMode } = useRegistrationMode(backendURL);
+  const isSeniorTransition = ["10th to 11th", "11th to 12th"].includes(
+    formData.classMoving
+  );
+
+  // Temporary compatibility for the remaining junior/senior UI branches.
+  const formMode = isSeniorTransition ? "senior" : "junior";
+
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const savedDraft = getInitialDraft();
+
+    // Start with clean defaults, then restore the saved draft if available
+    setFormData({
+      permanentAddress: "",
+      presentAddress: "",
+      studentMobile: "",
+      ...savedDraft?.formData,
+    });
+
+    setCustomSchool(savedDraft?.customSchool || "");
+    setScholarship(savedDraft?.scholarship || false);
+    setSameAsPermanent(savedDraft?.sameAsPermanent || false);
+
+    setDraftLoadedForUserId(user.id);
+  }, [user?.id]);
 
   useEffect(() => {
     if (user === null) {
@@ -95,7 +148,7 @@ export default function RegisterStudent() {
 
     setFormData((prev) => ({
       ...prev,
-      classMoving: prev.classMoving || (formMode === "junior" ? "Class 8" : "10th to 11th"),
+      classMoving: ["7th to 8th", "8th to 9th", "9th to 10th", "10th to 11th", "11th to 12th"].includes(prev.classMoving) ? prev.classMoving : "7th to 8th",
       testCentre: prev.testCentre || "",
       email,
     }));
@@ -103,7 +156,7 @@ export default function RegisterStudent() {
 
   // Auto-save draft to local storage whenever data changes
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || draftLoadedForUserId !== user.id) return;
     const draftData = {
       formData,
       customSchool,
@@ -112,7 +165,7 @@ export default function RegisterStudent() {
       savedAt: Date.now(),
     };
     localStorage.setItem(getDraftKey(user.id), JSON.stringify(draftData));
-  }, [user?.id, formData, customSchool, scholarship, sameAsPermanent]);
+  }, [user?.id, draftLoadedForUserId, formData, customSchool, scholarship, sameAsPermanent]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -172,7 +225,7 @@ export default function RegisterStudent() {
         permanentAddress: "",
         presentAddress: "",
         studentMobile: "",
-        classMoving: formMode === "junior" ? "Class 8" : "10th to 11th",
+        classMoving: "7th to 8th",
         testCentre: "",
         email,
       });
@@ -232,12 +285,12 @@ export default function RegisterStudent() {
       return;
     }
 
-    if (formMode !== "junior" && !formData.stream) {
+    if (isSeniorTransition && !formData.stream) {
       toast.error("Please select a Stream.");
       return;
     }
 
-    if (formMode === "junior" && !formData.studyCentre) {
+    if (!formData.studyCentre) {
       toast.error("Please select a Study Centre.");
       return;
     }
@@ -294,7 +347,7 @@ export default function RegisterStudent() {
 
       Object.keys(formData).forEach((key) => {
         if (key !== "previousSchool") {
-          if (formMode === "junior" && key === "stream") return;
+          if (!isSeniorTransition && key === "stream") return;
           form.append(key, formData[key]);
         }
       });
@@ -341,34 +394,6 @@ export default function RegisterStudent() {
       setIsSubmitting(false);
     }
   };
-
-  if (formModeStatus === REGISTRATION_MODE_STATUS.LOADING) {
-    return (
-      <main className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 gap-4">
-        <Spinner className="w-8 h-8 text-primary" />
-        <p className="text-muted-foreground animate-pulse text-sm">Loading Registration Form...</p>
-      </main>
-    );
-  }
-
-  // The active registration mode could not be determined (even after
-  // retrying). Neither form is rendered here -- guessing which one to show
-  // is exactly the bug this state exists to prevent.
-  if (formModeStatus === REGISTRATION_MODE_STATUS.ERROR) {
-    return (
-      <main className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 gap-4 px-4 text-center">
-        <p className="text-foreground font-medium">
-          Unable to determine which registration is currently open.
-        </p>
-        <p className="text-muted-foreground text-sm max-w-sm">
-          Please check your connection and try again.
-        </p>
-        <Button onClick={retryFormMode} variant="outline" className="gap-2">
-          <RotateCcw className="w-4 h-4" /> Retry
-        </Button>
-      </main>
-    );
-  }
 
   return (
     <main className="min-h-dvh bg-linear-to-br from-slate-50 to-slate-100 py-4 sm:py-8 px-4 sm:px-6 lg:px-8">
@@ -669,52 +694,71 @@ export default function RegisterStudent() {
 
               <Field>
                 <FieldLabel htmlFor="classMoving" className="text-sm font-medium text-foreground mb-0.5">
-                  {formMode === "junior" ? "Class" : "Class Moving To"}<span className="text-red-500"> *</span>
+                  Class Moving To<span className="text-red-500"> *</span>
                 </FieldLabel>
+
                 <Select
                   value={formData.classMoving || ""}
-                  onValueChange={(value) => setFormData({ ...formData, classMoving: value })}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      classMoving: value,
+                      stream: ["10th to 11th", "11th to 12th"].includes(value)
+                        ? prev.stream
+                        : "",
+                    }))
+                  }
                 >
                   <SelectTrigger id="classMoving" className="bg-gray-100 border border-slate-200 text-black w-full">
-                    <SelectValue placeholder="Select Class" />
+                    <SelectValue placeholder="Select Class Moving To" />
                   </SelectTrigger>
+
                   <SelectContent>
-                    {formMode === "junior" ? (
-                      <>
-                        <SelectItem value="Class 8">Class 8</SelectItem>
-                        <SelectItem value="Class 9">Class 9</SelectItem>
-                        <SelectItem value="Class 10">Class 10</SelectItem>
-                      </>
-                    ) : (
-                      <>
-                        <SelectItem value="10th to 11th">10th to 11th</SelectItem>
-                        <SelectItem value="11th to 12th">11th to 12th</SelectItem>
-                      </>
-                    )}
+                    <SelectItem value="7th to 8th">7th to 8th</SelectItem>
+                    <SelectItem value="8th to 9th">8th to 9th</SelectItem>
+                    <SelectItem value="9th to 10th">9th to 10th</SelectItem>
+                    <SelectItem value="10th to 11th">10th to 11th</SelectItem>
+                    <SelectItem value="11th to 12th">11th to 12th</SelectItem>
                   </SelectContent>
                 </Select>
               </Field>
 
-              {formMode !== "junior" && (
-                <Field>
-                  <FieldLabel htmlFor="stream" className="text-sm font-medium text-foreground mb-0.5">
-                    Select Stream<span className="text-red-500"> *</span>
-                  </FieldLabel>
-                  <Select
-                    value={formData.stream || ""}
-                    onValueChange={(value) => setFormData({ ...formData, stream: value })}
-                  >
-                    <SelectTrigger id="stream" className="border border-slate-200 rounded-lg bg-white w-full">
-                      <SelectValue placeholder="Select Stream" />
-                    </SelectTrigger>
+              <Field>
+                <FieldLabel
+                  htmlFor="stream"
+                  className="text-sm font-medium text-foreground mb-0.5"
+                >
+                  Stream
+                  {isSeniorTransition && <span className="text-red-500"> *</span>}
+                </FieldLabel>
 
-                    <SelectContent>
-                      <SelectItem value="PCM">PCM</SelectItem>
-                      <SelectItem value="PCB">PCB</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              )}
+                <Select
+                  value={formData.stream || ""}
+                  disabled={!isSeniorTransition}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({ ...prev, stream: value }))
+                  }
+                >
+                  <SelectTrigger
+                    id="stream"
+                    className={`border border-slate-200 rounded-lg w-full ${isSeniorTransition
+                        ? "bg-white"
+                        : "bg-slate-100 text-slate-400 cursor-not-allowed"
+                      }`}
+                  >
+                    <SelectValue
+                      placeholder={
+                        isSeniorTransition ? "Select Stream" : "Not applicable for this class"
+                      }
+                    />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    <SelectItem value="PCM">PCM</SelectItem>
+                    <SelectItem value="PCB">PCB</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
 
               <Field>
                 <FieldLabel htmlFor="target" className="text-sm font-medium text-foreground mb-0.5">
@@ -729,19 +773,17 @@ export default function RegisterStudent() {
                   </SelectTrigger>
 
                   <SelectContent>
-                    {formMode === "junior" ? (
-                      <>
-                        <SelectItem value="JEE Mains/ Advanced / Olympiads">JEE Mains/ Advanced / Olympiads</SelectItem>
-                        <SelectItem value="NEET">NEET</SelectItem>
-                        <SelectItem value="CBSE - Board">CBSE Board</SelectItem>
-                      </>
-                    ) : (
-                      <>
-                        <SelectItem value="JEE">JEE</SelectItem>
-                        <SelectItem value="NEET">NEET</SelectItem>
-                        <SelectItem value="CBSE Board">CBSE Board</SelectItem>
-                      </>
-                    )}
+                    <SelectItem value="JEE Mains/ Advanced / Olympiads">
+                      JEE Mains / Advanced / Olympiads
+                    </SelectItem>
+
+                    <SelectItem value="NEET">
+                      NEET
+                    </SelectItem>
+
+                    <SelectItem value="CBSE Board">
+                      CBSE Board
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </Field>
@@ -898,63 +940,78 @@ export default function RegisterStudent() {
                 <FieldLabel htmlFor="testCentre" className="text-sm font-medium text-foreground mb-0.5">
                   Test Centre<span className="text-red-500"> *</span>
                 </FieldLabel>
-                {formMode === "junior" ? (
-                  <Select
-                    value={formData.testCentre || ""}
-                    onValueChange={(value) => setFormData({ ...formData, testCentre: value })}
+
+                <Select
+                  value={formData.testCentre || ""}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, testCentre: value })
+                  }
+                >
+                  <SelectTrigger
+                    id="testCentre"
+                    className="border border-slate-200 rounded-lg bg-white w-full text-left"
+                    style={{ whiteSpace: "normal", lineHeight: "1.3" }}
                   >
-                    <SelectTrigger id="testCentre" className="border border-slate-200 rounded-lg bg-white w-full text-left" style={{ whiteSpace: "normal", lineHeight: "1.3" }}>
-                      <SelectValue placeholder="Select Test Centre" />
-                    </SelectTrigger>
-                    <SelectContent className="max-w-[90vw] sm:max-w-none w-[var(--radix-select-trigger-width)]">
-                      <SelectItem className="whitespace-normal break-words py-2 text-left" value="British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)">
-                        British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)
-                      </SelectItem>
-                      <SelectItem className="whitespace-normal break-words py-2 text-left" value="British English School, Gere, Manpur, Gaya (Bihar)">
-                        British English School, Gere, Manpur, Gaya (Bihar)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Select
-                    value={formData.testCentre || ""}
-                    onValueChange={(value) => setFormData({ ...formData, testCentre: value })}
-                  >
-                    <SelectTrigger id="testCentre" className="border border-slate-200 rounded-lg bg-white w-full text-left" style={{ whiteSpace: "normal", lineHeight: "1.3" }}>
-                      <SelectValue placeholder="Select Test Centre" />
-                    </SelectTrigger>
-                    <SelectContent className="max-w-[90vw] sm:max-w-none w-[var(--radix-select-trigger-width)]">
-                      <SelectItem className="whitespace-normal break-words py-2 text-left" value="British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)">
-                        British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
+                    <SelectValue placeholder="Select Test Centre" />
+                  </SelectTrigger>
+
+                  <SelectContent className="max-w-[90vw] sm:max-w-none w-[var(--radix-select-trigger-width)]">
+                    <SelectItem
+                      className="whitespace-normal break-words py-2 text-left"
+                      value="British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)"
+                    >
+                      British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)
+                    </SelectItem>
+
+                    <SelectItem
+                      className="whitespace-normal break-words py-2 text-left"
+                      value="British English School, Gere, Manpur, Gaya (Bihar)"
+                    >
+                      British English School, Gere, Manpur, Gaya (Bihar)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
 
-              {formMode === "junior" && (
-                <Field>
-                  <FieldLabel htmlFor="studyCentre" className="text-sm font-medium text-foreground mb-0.5">
-                    Study Centre<span className="text-red-500"> *</span>
-                  </FieldLabel>
-                  <Select
-                    value={formData.studyCentre || ""}
-                    onValueChange={(value) => setFormData({ ...formData, studyCentre: value })}
+              <Field>
+                <FieldLabel
+                  htmlFor="studyCentre"
+                  className="text-sm font-medium text-foreground mb-0.5"
+                >
+                  Study Centre<span className="text-red-500"> *</span>
+                </FieldLabel>
+
+                <Select
+                  value={formData.studyCentre || ""}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({ ...prev, studyCentre: value }))
+                  }
+                >
+                  <SelectTrigger
+                    id="studyCentre"
+                    className="border border-slate-200 rounded-lg bg-white w-full text-left"
+                    style={{ whiteSpace: "normal", lineHeight: "1.3" }}
                   >
-                    <SelectTrigger id="studyCentre" className="border border-slate-200 rounded-lg bg-white w-full text-left" style={{ whiteSpace: "normal", lineHeight: "1.3" }}>
-                      <SelectValue placeholder="Select Study Centre" />
-                    </SelectTrigger>
-                    <SelectContent className="max-w-[90vw] sm:max-w-none w-[var(--radix-select-trigger-width)]">
-                      <SelectItem className="whitespace-normal break-words py-2 text-left" value="British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)">
-                        British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)
-                      </SelectItem>
-                      <SelectItem className="whitespace-normal break-words py-2 text-left" value="British English School, Gere, Manpur, Gaya (Bihar)">
-                        British English School, Gere, Manpur, Gaya (Bihar)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              )}
+                    <SelectValue placeholder="Select Study Centre" />
+                  </SelectTrigger>
+
+                  <SelectContent className="max-w-[90vw] sm:max-w-none w-[var(--radix-select-trigger-width)]">
+                    <SelectItem
+                      className="whitespace-normal break-words py-2 text-left"
+                      value="British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)"
+                    >
+                      British School Gurukul, Near Chopra Agencies, South Bisar Tank, Gaya (Bihar)
+                    </SelectItem>
+
+                    <SelectItem
+                      className="whitespace-normal break-words py-2 text-left"
+                      value="British English School, Gere, Manpur, Gaya (Bihar)"
+                    >
+                      British English School, Gere, Manpur, Gaya (Bihar)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
             </div>
           </FormSection>
 

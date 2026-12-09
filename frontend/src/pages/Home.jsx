@@ -201,26 +201,10 @@ export default function Home() {
           ) : (
             <div className="relative inline-block">
               <img
-                src={settings?.formMode === "junior" ? "/images/hero-junior.webp" : "/images/hero.webp"}
+                src="/images/hero.webp"
                 alt="SUPER30 Poster"
-                className={
-                  settings?.formMode === "junior"
-                    ? "w-full max-w-xs sm:max-w-lg md:max-w-2xl lg:max-w-4xl h-auto object-contain"
-                    : "w-full max-w-xs sm:max-w-sm md:max-w-lg lg:max-w-2xl h-auto object-contain"
-                }
+                className="w-full max-w-xs sm:max-w-sm md:max-w-lg lg:max-w-2xl h-auto object-contain"
               />
-              {settings?.formMode === "junior" && (
-                <button
-                  onClick={() => {
-                    const el = document.getElementById("register-cta");
-                    if (el) el.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  className="absolute -bottom-12 -right-2 sm:-bottom-12 sm:-right-8 lg:-bottom-18 lg:-right-40 flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-md shadow-xl border border-[#00afd0]/20 px-3 py-1.5 sm:px-6 sm:py-3 rounded-full text-[#00afd0] hover:bg-[#00afd0] hover:text-white transition-all duration-300 z-10 font-semibold text-[11px] sm:text-sm group"
-                >
-                  <span>Go to registration form</span>
-                  <ChevronDown strokeWidth={2.5} className="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform" />
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -228,7 +212,6 @@ export default function Home() {
 
       {/* ---- About UDAAN Section ---- */}
       <UdaanSection
-        formMode={settings?.formMode}
         registrationOpen={settings?.registrationOpen}
         loading={loading}
         examDate={settings?.examDate ? formatDateWithOrdinal(settings.examDate) : "To Be Announced"}
@@ -259,7 +242,7 @@ export default function Home() {
                   text: (
                     <>
                       {/* To Be Announced */}
-                      Class 8th, 9th and 10th
+                     Moving into 8th, 9th, 10th, 11th and 12th 
                       {/* <br />
                         Class 11th to 12th Moving Students */}
                     </>
@@ -297,7 +280,7 @@ export default function Home() {
                   text: (
                     <>
                       {/* To Be Announced */}
-                      09:00 AM • Offline (At Center)
+                      11:00 AM • Offline (At Center)
                       {/* <br />
                         <span className="text-sm text-muted-foreground">
                           Reporting Time: 09:00 AM
@@ -332,7 +315,7 @@ export default function Home() {
       </section>
 
       {/* ---- FAQ Section ---- */}
-      <FAQ mode={settings?.formMode || "senior"} />
+      <FAQ/>
 
       {/* ---- Directors Section ---- */}
       <Directors />

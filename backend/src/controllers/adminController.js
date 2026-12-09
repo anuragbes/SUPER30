@@ -5,14 +5,26 @@ import { updatePCMAndPCB, deleteStudentFromSheet, clearRollNumbersFromSheet, cle
 import { logError, logActivity } from "../utils/logger.js";
 import { rejectRequest } from "../utils/rejectRequest.js";
 import { recordAuditLog } from "../utils/auditLog.js";
+import {
+  JUNIOR_CLASS_MOVING_VALUES,
+  SENIOR_CLASS_MOVING_VALUES,
+  ROLL_NUMBER_STARTS,
+  STREAM_VALUES,
+} from "../constants/registrationMode.js";
 
 export const generateRollNumbers = async (req, res) => {
   try {
     const order = req.body.order || "alphabetical";
 
-    // Check current form mode
-    const settings = await Settings.findOne();
-    const isJunior = settings?.formMode === "junior";
+    if (!["alphabetical", "random"].includes(order)) {
+      return rejectRequest(
+        req,
+        res,
+        400,
+        "invalid_order",
+        "Order must be alphabetical or random."
+      );
+    }
 
     const noRollQuery = {
       $or: [
@@ -27,119 +39,126 @@ export const generateRollNumbers = async (req, res) => {
 
       if (order === "random") {
         const total = await Student.countDocuments(query);
-        if (total === 0) return [];
-        return await Student.aggregate([{ $match: query }, { $sample: { size: total } }]);
+        if (!total) return [];
+
+        return Student.aggregate([
+          { $match: query },
+          { $sample: { size: total } },
+        ]);
       }
 
-      return await Student.find(query).sort({ studentName: 1 }).lean();
+      return Student.find(query).sort({ studentName: 1 }).lean();
     };
 
     const bulkOps = [];
     const assigned = {};
 
-    if (isJunior) {
-      // Junior mode: generate roll numbers by class
-      const classGroups = [
-        { name: "Class 8", counterId: "class8Roll", startBase: 8000 },
-        { name: "Class 9", counterId: "class9Roll", startBase: 9000 },
-        { name: "Class 10", counterId: "class10Roll", startBase: 10000 },
-      ];
+    // Junior transitions: each has an independent sequence.
+    for (const classMoving of JUNIOR_CLASS_MOVING_VALUES) {
+      const students = await fetchStudents({
+        classMoving,
+        stream: null,
+      });
 
-      for (const group of classGroups) {
-        const students = await fetchStudents({ classMoving: group.name, stream: null });
-        const count = students.length;
-        assigned[group.name] = count;
+      assigned[classMoving] = students.length;
 
-        if (count > 0) {
-          const counter = await Counter.findOneAndUpdate(
-            { id: group.counterId },
-            { $inc: { seq: count } },
-            { new: true, upsert: true }
-          );
+      if (!students.length) continue;
 
-          let rollNo = group.startBase + (counter.seq - count + 1);
+      const counterId = {
+        "7th to 8th": "class7To8Roll",
+        "8th to 9th": "class8To9Roll",
+        "9th to 10th": "class9To10Roll",
+      }[classMoving];
 
-          students.forEach((s) =>
-            bulkOps.push({
-              updateOne: {
-                filter: { _id: s._id, ...noRollQuery },
-                update: { $set: { rollNo: rollNo++ } },
-              },
-            })
-          );
-        }
-      }
-    } else {
-      // Senior mode: generate roll numbers by stream (PCM / PCB)
-      const pcm = await fetchStudents({ stream: "PCM" });
-      const pcb = await fetchStudents({ stream: "PCB" });
+      const counter = await Counter.findOneAndUpdate(
+        { id: counterId },
+        { $inc: { seq: students.length } },
+        { new: true, upsert: true, setDefaultsOnInsert: true }
+      );
 
-      assigned.PCM = pcm.length;
-      assigned.PCB = pcb.length;
+      let nextRollNo =
+        ROLL_NUMBER_STARTS[classMoving] +
+        counter.seq -
+        students.length;
 
-      if (pcm.length > 0) {
-        const counter = await Counter.findOneAndUpdate(
-          { id: "pcmRoll" },
-          { $inc: { seq: pcm.length } },
-          { new: true, upsert: true }
-        );
-        let rollPCM = 4000 + (counter.seq - pcm.length + 1);
-
-        pcm.forEach((s) =>
-          bulkOps.push({
-            updateOne: {
-              filter: { _id: s._id, ...noRollQuery },
-              update: { $set: { rollNo: rollPCM++ } },
-            },
-          })
-        );
-      }
-
-      if (pcb.length > 0) {
-        const counter = await Counter.findOneAndUpdate(
-          { id: "pcbRoll" },
-          { $inc: { seq: pcb.length } },
-          { new: true, upsert: true }
-        );
-        let rollPCB = 6000 + (counter.seq - pcb.length + 1);
-
-        pcb.forEach((s) =>
-          bulkOps.push({
-            updateOne: {
-              filter: { _id: s._id, ...noRollQuery },
-              update: { $set: { rollNo: rollPCB++ } },
-            },
-          })
-        );
+      for (const student of students) {
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: student._id, ...noRollQuery },
+            update: { $set: { rollNo: nextRollNo++ } },
+          },
+        });
       }
     }
 
-    if (bulkOps.length > 0) {
-      await Student.bulkWrite(bulkOps);
+    // Senior transitions: both transitions share one sequence per stream.
+    for (const stream of STREAM_VALUES) {
+      const students = await fetchStudents({
+        classMoving: { $in: SENIOR_CLASS_MOVING_VALUES },
+        stream,
+      });
+
+      assigned[stream] = students.length;
+
+      if (!students.length) continue;
+
+      const counter = await Counter.findOneAndUpdate(
+        { id: stream === "PCM" ? "pcmRoll" : "pcbRoll" },
+        { $inc: { seq: students.length } },
+        { new: true, upsert: true, setDefaultsOnInsert: true }
+      );
+
+      let nextRollNo =
+        ROLL_NUMBER_STARTS[stream] +
+        counter.seq -
+        students.length;
+
+      for (const student of students) {
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: student._id, ...noRollQuery },
+            update: { $set: { rollNo: nextRollNo++ } },
+          },
+        });
+      }
     }
 
-    // Sync updated roll numbers to Google Sheets
+    let modifiedCount = 0;
+
+    if (bulkOps.length) {
+      const result = await Student.bulkWrite(bulkOps);
+      modifiedCount = result.modifiedCount || 0;
+    }
+
+    // Synchronize assigned roll numbers with Google Sheets.
     await updatePCMAndPCB();
 
-    logActivity("RollNumbersGenerated", { order, assigned }, req);
+    logActivity(
+      "RollNumbersGenerated",
+      { order, assigned, modifiedCount },
+      req
+    );
+
     await recordAuditLog({
       req,
       action: "ROLL_NUMBERS_GENERATED",
       resourceType: "Student",
       summary: `Generated roll numbers (order: ${order})`,
       success: true,
-      metadata: { order, assigned },
+      metadata: { order, assigned, modifiedCount },
     });
 
     return res.json({
       success: true,
-      message: "Roll numbers assigned only to students without roll numbers.",
+      message: "Roll numbers generated successfully.",
       assigned,
+      modifiedCount,
     });
-
   } catch (error) {
     logError("[AdminController] generateRollNumbers", error, req);
-    res.status(500).json({ error: "Failed to generate roll numbers" });
+    return res.status(500).json({
+      error: "Failed to generate roll numbers",
+    });
   }
 };
 
@@ -155,12 +174,23 @@ export const deleteAllStudents = async (req, res) => {
     );
 
     // Reset roll number counters
-    await Counter.findOneAndUpdate({ id: "pcmRoll" }, { seq: 0 }, { upsert: true });
-    await Counter.findOneAndUpdate({ id: "pcbRoll" }, { seq: 0 }, { upsert: true });
-    await Counter.findOneAndUpdate({ id: "class8Roll" }, { seq: 0 }, { upsert: true });
-    await Counter.findOneAndUpdate({ id: "class9Roll" }, { seq: 0 }, { upsert: true });
-    await Counter.findOneAndUpdate({ id: "class10Roll" }, { seq: 0 }, { upsert: true });
-    await updatePCMAndPCB();
+    const counterIds = [
+      "pcmRoll",
+      "pcbRoll",
+      "class7To8Roll",
+      "class8To9Roll",
+      "class9To10Roll",
+    ];
+
+    await Promise.all(
+      counterIds.map((id) =>
+        Counter.findOneAndUpdate(
+          { id },
+          { $set: { seq: 0 } },
+          { upsert: true, new: true }
+        )
+      )
+    );
 
     logActivity("DatabaseCleared", {}, req);
     await recordAuditLog({
@@ -215,9 +245,7 @@ export const getSummaryStats = async (req, res) => {
       totalStudents,
       pcmCount,
       pcbCount,
-      class8Count,
-      class9Count,
-      class10Count,
+      transitionCounts,
       admitCardGenerated,
       admitCardSent,
       sentViaBrevo,
@@ -227,47 +255,76 @@ export const getSummaryStats = async (req, res) => {
       Student.countDocuments(),
       Student.countDocuments({ stream: "PCM" }),
       Student.countDocuments({ stream: "PCB" }),
-      Student.countDocuments({ classMoving: "Class 8" }),
-      Student.countDocuments({ classMoving: "Class 9" }),
-      Student.countDocuments({ classMoving: "Class 10" }),
+
+      Student.aggregate([
+        {
+          $group: {
+            _id: "$classMoving",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+
       Student.countDocuments({ admitCardGenerated: true }),
       Student.countDocuments({ admitCardSent: true }),
       Student.countDocuments({ admitCardProvider: "brevo" }),
       Student.countDocuments({ admitCardProvider: "resend" }),
       Settings.findOne(),
     ]);
-    
-    // Compute effective usage (reset to 0 for UI if window has passed)
-    const today = new Date().toISOString().split('T')[0];
-    const brevoUsed = settings?.brevo?.date === today ? (settings.brevo.count || 0) : 0;
-    
+
+    const classMovingCounts = Object.fromEntries(
+      [
+        ...JUNIOR_CLASS_MOVING_VALUES,
+        ...SENIOR_CLASS_MOVING_VALUES,
+      ].map((value) => [value, 0])
+    );
+
+    transitionCounts.forEach(({ _id, count }) => {
+      if (_id in classMovingCounts) {
+        classMovingCounts[_id] = count;
+      }
+    });
+
+    const today = new Date().toISOString().split("T")[0];
+
+    const brevoUsed =
+      settings?.brevo?.date === today
+        ? settings.brevo.count || 0
+        : 0;
+
     let resendUsed = settings?.resend?.count || 0;
+
     if (settings?.resend?.windowStart) {
-      const windowStartTime = new Date(settings.resend.windowStart).getTime();
+      const windowStartTime = new Date(
+        settings.resend.windowStart
+      ).getTime();
+
       if (Date.now() - windowStartTime >= 24 * 60 * 60 * 1000) {
         resendUsed = 0;
       }
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       totalStudents,
       pcmCount,
       pcbCount,
-      class8Count,
-      class9Count,
-      class10Count,
+      classMovingCounts,
       admitCardGenerated,
       admitCardSent,
       sentViaBrevo,
       sentViaResend,
       activeProvider: "brevo",
+
       brevo: {
         used: brevoUsed,
         limit: 300,
         remaining: 300 - brevoUsed,
         resetType: "daily",
-        nextReset: new Date(new Date().setUTCHours(24, 0, 0, 0)).toISOString()
+        nextReset: new Date(
+          new Date().setUTCHours(24, 0, 0, 0)
+        ).toISOString(),
       },
+
       resend: {
         used: resendUsed,
         limit: 100,
@@ -275,13 +332,18 @@ export const getSummaryStats = async (req, res) => {
         resetType: "rolling_24h",
         windowStart: settings?.resend?.windowStart || null,
         nextReset: settings?.resend?.windowStart
-          ? new Date(new Date(settings.resend.windowStart).getTime() + 86400000).toISOString()
-          : null
-      }
+          ? new Date(
+              new Date(settings.resend.windowStart).getTime() +
+                86400000
+            ).toISOString()
+          : null,
+      },
     });
   } catch (error) {
     logError("[AdminController] getSummaryStats", error, req);
-    res.status(500).json({ message: "Failed to load summary statistics." });
+    return res.status(500).json({
+      message: "Failed to load summary statistics.",
+    });
   }
 };
 
@@ -311,7 +373,7 @@ export const getExamSettings = async (req, res) => {
 // Update exam date
 export const updateExamSettings = async (req, res) => {
   try {
-    const { examDate, lastDateToRegister, resultDate, registrationOpen, formMode } = req.body;
+    const { examDate, lastDateToRegister, resultDate, registrationOpen } = req.body;
 
     // Find existing settings first
     let settings = await Settings.findOne();
@@ -322,7 +384,6 @@ export const updateExamSettings = async (req, res) => {
     if (lastDateToRegister !== undefined) updateData.lastDateToRegister = lastDateToRegister;
     if (resultDate !== undefined) updateData.resultDate = resultDate;
     if (registrationOpen !== undefined) updateData.registrationOpen = registrationOpen;
-    if (formMode !== undefined) updateData.formMode = formMode;
 
     const updated = await Settings.findOneAndUpdate(
       {},
@@ -410,31 +471,54 @@ export const removeRollNumbers = async (req, res) => {
   try {
     const { stream, classGroup } = req.body;
 
-    // Junior mode: remove by class
+    // Clear roll numbers for one junior transition.
     if (classGroup) {
-      if (!["Class 8", "Class 9", "Class 10"].includes(classGroup)) {
-        return rejectRequest(req, res, 400, "invalid_class_group", "A valid classGroup is required.");
+      if (!JUNIOR_CLASS_MOVING_VALUES.includes(classGroup)) {
+        return rejectRequest(
+          req,
+          res,
+          400,
+          "invalid_class_group",
+          "A valid class transition is required."
+        );
       }
+
+      const counterMap = {
+        "7th to 8th": "class7To8Roll",
+        "8th to 9th": "class8To9Roll",
+        "9th to 10th": "class9To10Roll",
+      };
 
       const result = await Student.updateMany(
         { classMoving: classGroup },
         { $unset: { rollNo: "" } }
       );
 
-      logActivity("RollNumbersCleared", { classGroup, count: result.modifiedCount }, req);
+      await Counter.findOneAndUpdate(
+        { id: counterMap[classGroup] },
+        { $set: { seq: 0 } },
+        { upsert: true, new: true }
+      );
+
+      await clearRollNumbersFromClassSheet(classGroup);
+
+      logActivity(
+        "RollNumbersCleared",
+        { classGroup, count: result.modifiedCount },
+        req
+      );
+
       await recordAuditLog({
         req,
         action: "ROLL_NUMBERS_CLEARED",
         resourceType: "Student",
-        summary: `Cleared roll numbers for ${classGroup} (${result.modifiedCount} student(s))`,
+        summary: `Cleared roll numbers for ${classGroup}`,
         success: true,
-        metadata: { classGroup, count: result.modifiedCount },
+        metadata: {
+          classGroup,
+          count: result.modifiedCount,
+        },
       });
-
-      const counterMap = { "Class 8": "class8Roll", "Class 9": "class9Roll", "Class 10": "class10Roll" };
-      await Counter.findOneAndUpdate({ id: counterMap[classGroup] }, { seq: 0 }, { upsert: true });
-
-      await clearRollNumbersFromClassSheet(classGroup);
 
       return res.json({
         success: true,
@@ -443,40 +527,62 @@ export const removeRollNumbers = async (req, res) => {
       });
     }
 
-    // Senior mode: remove by stream
-    if (!stream || !["PCM", "PCB"].includes(stream)) {
-      return rejectRequest(req, res, 400, "invalid_stream", "A valid stream is required.");
+    // Clear roll numbers for a senior stream.
+    if (!STREAM_VALUES.includes(stream)) {
+      return rejectRequest(
+        req,
+        res,
+        400,
+        "invalid_stream",
+        "A valid stream (PCM or PCB) is required."
+      );
     }
 
     const result = await Student.updateMany(
-      { stream },
+      {
+        classMoving: { $in: SENIOR_CLASS_MOVING_VALUES },
+        stream,
+      },
       { $unset: { rollNo: "" } }
     );
 
-    logActivity("RollNumbersCleared", { stream, count: result.modifiedCount }, req);
+    const counterId = stream === "PCM" ? "pcmRoll" : "pcbRoll";
+
+    await Counter.findOneAndUpdate(
+      { id: counterId },
+      { $set: { seq: 0 } },
+      { upsert: true, new: true }
+    );
+
+    await clearRollNumbersFromSheet(stream);
+
+    logActivity(
+      "RollNumbersCleared",
+      { stream, count: result.modifiedCount },
+      req
+    );
+
     await recordAuditLog({
       req,
       action: "ROLL_NUMBERS_CLEARED",
       resourceType: "Student",
-      summary: `Cleared roll numbers for ${stream} (${result.modifiedCount} student(s))`,
+      summary: `Cleared roll numbers for ${stream}`,
       success: true,
-      metadata: { stream, count: result.modifiedCount },
+      metadata: {
+        stream,
+        count: result.modifiedCount,
+      },
     });
-
-    const counterId = stream === "PCM" ? "pcmRoll" : "pcbRoll";
-    await Counter.findOneAndUpdate({ id: counterId }, { seq: 0 }, { upsert: true });
-
-    await clearRollNumbersFromSheet(stream);
 
     return res.json({
       success: true,
-      message: `Roll numbers removed for ${stream} stream.`,
+      message: `Roll numbers removed for ${stream}.`,
       updated: result.modifiedCount,
     });
-
   } catch (error) {
     logError("[AdminController] removeRollNumbers", error, req);
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       message: "Failed to remove roll numbers. Please try again.",
     });

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { axiosInstance } from "@/lib/axios";
 
 import { toast } from "sonner";
-import { CheckCheck, FileText, Mail, RotateCcw, Search, Trash } from "lucide-react";
+import { FileText, Mail, RotateCcw, Search, Trash } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,6 @@ export default function StudentsList() {
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [formMode, setFormMode] = useState("senior");
   const [stats, setStats] = useState({ sentViaBrevo: 0, sentViaResend: 0, admitCardSent: 0 });
   const [emailProvider, setEmailProvider] = useState("brevo");
 
@@ -65,8 +64,8 @@ export default function StudentsList() {
       const res = await axiosInstance.get(`/api/students/all`, {
         params: {
           search: debouncedSearch,
-          stream: formMode === "senior" ? filterStream : "",
-          classMoving: formMode === "junior" ? filterClass : "",
+          stream: filterStream,
+          classMoving: filterClass,
           target: filterTarget,
           status: filterStatus,
           page,
@@ -94,15 +93,6 @@ export default function StudentsList() {
   };
 
   useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const res = await axiosInstance.get(`/api/admin/exam-settings`);
-        setFormMode(res.data.formMode || "senior");
-      } catch (error) {
-        console.error("Error fetching settings:", error);
-      }
-    };
-    fetchSettings();
     fetchStats();
   }, []);
 
@@ -118,7 +108,7 @@ export default function StudentsList() {
 
   useEffect(() => {
     fetchStudents();
-  }, [debouncedSearch, filterStream, filterClass, filterTarget, filterStatus, page, formMode]);
+  }, [debouncedSearch, filterStream, filterClass, filterTarget, filterStatus, page]);
 
 
   const toggleStudent = (studentId) => {
@@ -432,36 +422,52 @@ export default function StudentsList() {
           <div className="">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="flex flex-col gap-1 w-full sm:w-auto sm:flex-1">
-                {formMode === "junior" ? (
-                  <Select
-                    value={filterClass}
-                    onValueChange={(value) => { setFilterClass(value); setPage(1); }}
+                <Select
+                  value={filterClass}
+                  onValueChange={(value) => {
+                    setFilterClass(value === "all" ? "" : value);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Filter by class transition"
+                    className="bg-background border-border text-foreground w-full"
                   >
-                    <SelectTrigger aria-label="Filter by class" className="bg-background border-border text-foreground w-full">
-                      <SelectValue placeholder="Select Class" />
-                    </SelectTrigger>
+                    <SelectValue placeholder="Select Class Transition" />
+                  </SelectTrigger>
 
-                    <SelectContent>
-                      <SelectItem value="Class 8">Class 8</SelectItem>
-                      <SelectItem value="Class 9">Class 9</SelectItem>
-                      <SelectItem value="Class 10">Class 10</SelectItem>
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Select
-                    value={filterStream}
-                    onValueChange={(value) => { setFilterStream(value); setPage(1); }}
+                  <SelectContent>
+                    <SelectItem value="all">All Transitions</SelectItem>
+                    <SelectItem value="7th to 8th">7th to 8th</SelectItem>
+                    <SelectItem value="8th to 9th">8th to 9th</SelectItem>
+                    <SelectItem value="9th to 10th">9th to 10th</SelectItem>
+                    <SelectItem value="10th to 11th">10th to 11th</SelectItem>
+                    <SelectItem value="11th to 12th">11th to 12th</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1 w-full sm:w-auto sm:flex-1">
+                <Select
+                  value={filterStream}
+                  onValueChange={(value) => {
+                    setFilterStream(value === "all" ? "" : value);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Filter by stream"
+                    className="bg-background border-border text-foreground w-full"
                   >
-                    <SelectTrigger aria-label="Filter by stream" className="bg-background border-border text-foreground w-full">
-                      <SelectValue placeholder="Select Stream" />
-                    </SelectTrigger>
+                    <SelectValue placeholder="Select Stream" />
+                  </SelectTrigger>
 
-                    <SelectContent>
-                      <SelectItem value="PCM">PCM</SelectItem>
-                      <SelectItem value="PCB">PCB</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
+                  <SelectContent>
+                    <SelectItem value="all">All Streams</SelectItem>
+                    <SelectItem value="PCM">PCM</SelectItem>
+                    <SelectItem value="PCB">PCB</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="flex flex-col gap-1 w-full sm:w-auto sm:flex-1">
@@ -474,19 +480,13 @@ export default function StudentsList() {
                   </SelectTrigger>
 
                   <SelectContent>
-                    {formMode === "junior" ? (
-                      <>
-                        <SelectItem value="JEE Mains/ Advanced / Olympiads">JEE Mains/ Advanced / Olympiads</SelectItem>
-                        <SelectItem value="NEET">NEET</SelectItem>
-                        <SelectItem value="CBSE - Board">CBSE Board</SelectItem>
-                      </>
-                    ) : (
-                      <>
-                        <SelectItem value="JEE">JEE</SelectItem>
-                        <SelectItem value="NEET">NEET</SelectItem>
-                        <SelectItem value="CBSE Board">CBSE Board</SelectItem>
-                      </>
-                    )}
+                    <SelectItem value="JEE Mains/ Advanced / Olympiads">
+                      JEE Mains / Advanced / Olympiads
+                    </SelectItem>
+                    <SelectItem value="JEE">JEE</SelectItem>
+                    <SelectItem value="NEET">NEET</SelectItem>
+                    <SelectItem value="CBSE - Board">CBSE - Board</SelectItem>
+                    <SelectItem value="CBSE Board">CBSE Board</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -660,7 +660,7 @@ export default function StudentsList() {
                       Name
                     </th>
                     <th className="px-6 py-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {formMode === "junior" ? "Class" : "Stream"}
+                      Class Moving To / Stream
                     </th>
                     <th className="px-6 py-4 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       Target
@@ -702,7 +702,8 @@ export default function StudentsList() {
                         </td>
 
                         <td className="px-6 py-4 text-sm text-muted-foreground">
-                          {formMode === "junior" ? student.classMoving : student.stream}
+                          {student.classMoving}
+                          {student.stream ? ` (${student.stream})` : ""}
                         </td>
 
                         <td className="px-6 py-4 text-sm text-muted-foreground">

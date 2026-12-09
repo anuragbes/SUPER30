@@ -6,15 +6,18 @@ import { retryWithBackoff } from "./retryWithBackoff.js";
 // Format DD/MM/YYYY
 export const formatDateDDMMYYYY = (dateString) => {
   if (!dateString || dateString === "Not Set") return "Not Set";
-  try {
-    const date = new Date(dateString);
-    const day = String(date.getDate()).padStart(2, "0");
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const year = date.getFullYear();
-    return `${day}/${month}/${year}`;
-  } catch (error) {
+
+  const date = new Date(dateString);
+
+  if (Number.isNaN(date.getTime())) {
     return dateString;
   }
+
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = date.getFullYear();
+
+  return `${day}/${month}/${year}`;
 };
 
 // Google Sheets client is built lazily, on first actual use, instead of at
@@ -30,15 +33,29 @@ let sheetsClient = null;
 
 const getSheets = () => {
   if (!sheetsClient) {
+    const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+    const privateKey = process.env.GOOGLE_PRIVATE_KEY;
+
+    if (!email || !privateKey || !SHEET_ID) {
+      throw new Error(
+        "Missing Google Sheets environment variables."
+      );
+    }
+
     const authClient = new google.auth.GoogleAuth({
       credentials: {
-        client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-        private_key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, "\n"),
+        client_email: email,
+        private_key: privateKey.replace(/\\n/g, "\n"),
       },
       scopes: ["https://www.googleapis.com/auth/spreadsheets"],
     });
-    sheetsClient = google.sheets({ version: "v4", auth: authClient });
+
+    sheetsClient = google.sheets({
+      version: "v4",
+      auth: authClient,
+    });
   }
+
   return sheetsClient;
 };
 
@@ -130,6 +147,7 @@ export const ensureSheetExists = async (sheetName) => {
     });
   } catch (err) {
     logError("[GoogleSheets] ensureSheetExists", err);
+    throw err;
   }
 };
 
@@ -139,11 +157,32 @@ export const ensureSheetExists = async (sheetName) => {
    Junior → Class 8 / Class 9 / Class 10 tabs
 --------------------------------------------------------- */
 export const getTargetSheet = (student) => {
-  if (student.stream) {
-    return student.stream === "PCM" ? "PCM" : "PCB";
+  const juniorTransitions = [
+    "7th to 8th",
+    "8th to 9th",
+    "9th to 10th",
+  ];
+
+  const seniorTransitions = [
+    "10th to 11th",
+    "11th to 12th",
+  ];
+
+  if (seniorTransitions.includes(student.classMoving)) {
+    if (student.stream === "PCM") return "PCM";
+    if (student.stream === "PCB") return "PCB";
+    throw new Error("Invalid stream for senior registration");
   }
-  // Junior mode: use classMoving as tab name
-  return student.classMoving || "Class 8";
+
+  if (juniorTransitions.includes(student.classMoving)) {
+    if (student.stream) {
+      throw new Error("Junior registration must not have a stream");
+    }
+
+    return student.classMoving;
+  }
+
+  throw new Error("Invalid class transition");
 };
 
 export const appendToGoogleSheet = async (student) => {
@@ -198,6 +237,7 @@ export const appendToGoogleSheet = async (student) => {
     console.log(`🟢 Appended student to ${targetSheet}`);
   } catch (error) {
     logError("[GoogleSheets] appendToGoogleSheet", error);
+    throw error;
   }
 };
 
@@ -236,33 +276,64 @@ const convertStudentToRow = (s) => [
 
 const updateSheetForGroup = async (sheetName, query) => {
   await ensureSheetExists(sheetName);
-  const students = await Student.find(query).sort({ rollNo: 1 }).lean();
-  // Full-tab replace -- retrying reproduces the identical end state
-  // regardless of attempt count, no duplication risk.
-  await retryWithBackoff(() =>
-    getSheets().spreadsheets.values.update({
+
+  const students = await Student.find(query)
+    .sort({ rollNo: 1 })
+    .lean();
+
+  await retryWithBackoff(async () => {
+    // Clear previous contents, including rows left over from older data.
+    await getSheets().spreadsheets.values.clear({
+      spreadsheetId: SHEET_ID,
+      range: `${sheetName}!A:Z`,
+    });
+
+    // Write the current database state.
+    await getSheets().spreadsheets.values.update({
       spreadsheetId: SHEET_ID,
       range: `${sheetName}!A1`,
       valueInputOption: "RAW",
-      requestBody: { values: [headers, ...students.map(convertStudentToRow)] },
-    })
-  );
+      requestBody: {
+        values: [
+          headers,
+          ...students.map(convertStudentToRow),
+        ],
+      },
+    });
+  });
 };
 
 export const updatePCMAndPCB = async () => {
   try {
-    // Senior mode: PCM & PCB
-    await updateSheetForGroup("PCM", { stream: "PCM" });
-    await updateSheetForGroup("PCB", { stream: "PCB" });
+    // Senior transitions share sheets by stream.
+    await updateSheetForGroup("PCM", {
+      classMoving: { $in: ["10th to 11th", "11th to 12th"] },
+      stream: "PCM",
+    });
 
-    // Junior mode: Class 8, Class 9, Class 10
-    for (const cls of ["Class 8", "Class 9", "Class 10"]) {
-      await updateSheetForGroup(cls, { classMoving: cls, stream: null });
+    await updateSheetForGroup("PCB", {
+      classMoving: { $in: ["10th to 11th", "11th to 12th"] },
+      stream: "PCB",
+    });
+
+    // Each junior transition has its own sheet.
+    const juniorTransitions = [
+      "7th to 8th",
+      "8th to 9th",
+      "9th to 10th",
+    ];
+
+    for (const classMoving of juniorTransitions) {
+      await updateSheetForGroup(classMoving, {
+        classMoving,
+        stream: null,
+      });
     }
 
-    console.log("🟢 All sheets updated");
+    console.log("All five registration sheets updated.");
   } catch (error) {
     logError("[GoogleSheets] updatePCMAndPCB", error);
+    throw error;
   }
 };
 
@@ -273,7 +344,10 @@ export const updatePCMAndPCB = async () => {
 --------------------------------------------------------- */
 export const deleteStudentFromSheet = async (studentId, stream, classMoving) => {
   try {
-    const sheetName = stream ? (stream === "PCM" ? "PCM" : "PCB") : (classMoving || "Class 8");
+    const sheetName = getTargetSheet({
+      stream,
+      classMoving,
+    });
 
     // Ensure sheet exists
     await ensureSheetExists(sheetName);
@@ -331,6 +405,7 @@ export const deleteStudentFromSheet = async (studentId, stream, classMoving) => 
 
   } catch (error) {
     logError("[GoogleSheets] deleteStudentFromSheet", error);
+    throw error;
   }
 };
 
@@ -347,11 +422,6 @@ export const clearRollNumbersFromSheet = async (stream) => {
 
     // Fetch all students from that stream
     const students = await Student.find({ stream }).sort({ studentName: 1 }).lean();
-
-    if (students.length === 0) {
-      console.log(`⚠️ No students found for stream: ${stream}`);
-      return;
-    }
 
     // Create rows with rollNo cleared (empty string)
     const convertCleared = (s) => [
@@ -384,18 +454,26 @@ export const clearRollNumbersFromSheet = async (stream) => {
 
     // Update the sheet with cleared roll numbers (full-tab replace --
     // retrying reproduces the identical end state, no duplication risk)
-    await retryWithBackoff(() =>
-      getSheets().spreadsheets.values.update({
+    await retryWithBackoff(async () => {
+      await getSheets().spreadsheets.values.clear({
+        spreadsheetId: SHEET_ID,
+        range: `${sheetName}!A:Z`,
+      });
+
+      await getSheets().spreadsheets.values.update({
         spreadsheetId: SHEET_ID,
         range: `${sheetName}!A1`,
         valueInputOption: "RAW",
-        requestBody: { values: [headers, ...students.map(convertCleared)] },
-      })
-    );
+        requestBody: {
+          values: [headers, ...students.map(convertCleared)],
+        },
+      });
+    });
 
     console.log(`🟢 Cleared roll numbers for ${stream} stream in Google Sheet`);
   } catch (error) {
     logError("[GoogleSheets] clearRollNumbersFromSheet", error);
+    throw error;
   }
 };
 
@@ -407,11 +485,6 @@ export const clearRollNumbersFromClassSheet = async (classGroup) => {
     await ensureSheetExists(classGroup);
 
     const students = await Student.find({ classMoving: classGroup, stream: null }).sort({ studentName: 1 }).lean();
-
-    if (students.length === 0) {
-      console.log(`⚠️ No students found for class: ${classGroup}`);
-      return;
-    }
 
     const convertCleared = (s) => [
       s.submittedAt?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) || "",
@@ -443,17 +516,25 @@ export const clearRollNumbersFromClassSheet = async (classGroup) => {
 
     // Full-tab replace -- retrying reproduces the identical end state, no
     // duplication risk.
-    await retryWithBackoff(() =>
-      getSheets().spreadsheets.values.update({
+    await retryWithBackoff(async () => {
+      await getSheets().spreadsheets.values.clear({
+        spreadsheetId: SHEET_ID,
+        range: `${classGroup}!A:Z`,
+      });
+
+      await getSheets().spreadsheets.values.update({
         spreadsheetId: SHEET_ID,
         range: `${classGroup}!A1`,
         valueInputOption: "RAW",
-        requestBody: { values: [headers, ...students.map(convertCleared)] },
-      })
-    );
+        requestBody: {
+          values: [headers, ...students.map(convertCleared)],
+        },
+      });
+    });
 
     console.log(`🟢 Cleared roll numbers for ${classGroup} in Google Sheet`);
   } catch (error) {
     logError("[GoogleSheets] clearRollNumbersFromClassSheet", error);
+    throw error;
   }
 };

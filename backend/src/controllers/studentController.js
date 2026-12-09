@@ -1,16 +1,17 @@
 import "dotenv/config";
 import Student from "../models/student.models.js";
 import Counter from "../models/counter.models.js";
-import Settings from "../models/settings.models.js";
 import { appendToGoogleSheet } from "../utils/googleSheets.js";
 import { logError, logActivity } from "../utils/logger.js";
 import { rejectRequest } from "../utils/rejectRequest.js";
 import { uploadBufferToCloudinary, cloudinary } from "../middlewares/upload.js";
 import { retryWithBackoff } from "../utils/retryWithBackoff.js";
-import { getSubmissionMode } from "../constants/registrationMode.js";
 import { recordAuditLog } from "../utils/auditLog.js";
-
-const SHEET_ID = process.env.GOOGLE_SHEET_ID;
+import {
+  CLASS_MOVING_VALUES,
+  SENIOR_CLASS_MOVING_VALUES,
+  STREAM_VALUES,
+} from "../constants/registrationMode.js";
 
 // Fields a student is allowed to submit during registration. Anything else on
 // the Student schema (rollNo, admitCardGenerated, admitCardSent,
@@ -59,6 +60,35 @@ export const pickAllowedFields = (source = {}, allowedFields) => {
 // for the admin search in getAllStudents.
 export const escapeRegex = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export const validateRegistrationData = (body = {}) => {
+  const { classMoving, stream } = body;
+
+  if (!CLASS_MOVING_VALUES.includes(classMoving)) {
+    return {
+      valid: false,
+      message: "Please select a valid class transition.",
+    };
+  }
+
+  const isSenior = SENIOR_CLASS_MOVING_VALUES.includes(classMoving);
+
+  if (isSenior && !STREAM_VALUES.includes(stream)) {
+    return {
+      valid: false,
+      message: "Please select PCM or PCB for this class transition.",
+    };
+  }
+
+  if (!isSenior && stream) {
+    return {
+      valid: false,
+      message: "Stream is not applicable for this class transition.",
+    };
+  }
+
+  return { valid: true };
+};
+
 export const registerStudent = async (req, res) => {
   try {
     const clerkUserId = req.clerkUserId;
@@ -67,39 +97,30 @@ export const registerStudent = async (req, res) => {
       return rejectRequest(req, res, 401, "missing_clerk_user_id", "Unauthorized");
     }
 
-    // Registration-mode gate: the frontend is not trusted to decide which
-    // form is allowed. It can be stale (page left open across an admin's
-    // mode switch), it can fail to fetch the current mode and fall back to
-    // a hardcoded default, or a client could bypass it entirely (Postman,
-    // a modified request, a replayed payload). The database's current
-    // Settings.formMode is the only source of truth, checked fresh on every
-    // submission, before any file upload or write happens.
-    const settings = await Settings.findOne().lean();
-    const activeMode = settings?.formMode;
+    // Validate class transition and stream selection.
+    const validation = validateRegistrationData(req.body);
 
-    if (activeMode !== "junior" && activeMode !== "senior") {
-      // Settings document missing or its formMode is unset/corrupted --
-      // fail closed rather than silently allowing an unverifiable
-      // submission through, which is the exact failure mode that caused
-      // the incident this check exists to prevent.
-      logError("[StudentController] registerStudent - registration mode unavailable",
-        new Error(`Settings.formMode is not "junior" or "senior" (got: ${JSON.stringify(activeMode)})`), req);
-      return res.status(500).json({ error: "Registration is temporarily unavailable. Please try again shortly." });
+    if (!validation.valid) {
+      return rejectRequest(
+        req,
+        res,
+        400,
+        "invalid_registration_data",
+        validation.message
+      );
     }
 
-    const submissionMode = getSubmissionMode(req.body?.classMoving);
-
-    if (submissionMode && submissionMode !== activeMode) {
-      logActivity("REGISTRATION_MODE_MISMATCH", {
-        requestId: req.requestId,
-        activeMode,
-        submittedClassMoving: req.body?.classMoving,
-        clerkUserId,
-      }, req);
-      return rejectRequest(req, res, 400, "registration_mode_mismatch",
-        activeMode === "junior"
-          ? "Junior registrations are currently open."
-          : "Senior registrations are currently open.");
+    if (
+      !req.files?.passportPhoto?.[0] ||
+      !req.files?.identityPhoto?.[0]
+    ) {
+      return rejectRequest(
+        req,
+        res,
+        400,
+        "missing_student_photos",
+        "Both passport photo and identity photo are required."
+      );
     }
 
     const duplicateConditions = [];
@@ -124,13 +145,36 @@ export const registerStudent = async (req, res) => {
           "You have already registered for this exam");
       }
     }
+    
+    const studentData = pickAllowedFields(
+      req.body,
+      STUDENT_ALLOWED_FIELDS
+    );
+
+    // Junior transitions must always store stream as null.
+    if (!SENIOR_CLASS_MOVING_VALUES.includes(studentData.classMoving)) {
+      studentData.stream = null;
+    }
+
     const newStudent = new Student({
-      ...pickAllowedFields(req.body, STUDENT_ALLOWED_FIELDS),
+      ...studentData,
       clerkUserId,
     });
 
-    if (req.body.previousSchool === "Other" && req.body.customSchool) {
-      newStudent.previousSchool = req.body.customSchool;
+    if (req.body.previousSchool === "Other") {
+      const customSchool = req.body.customSchool?.trim();
+
+      if (!customSchool) {
+        return rejectRequest(
+          req,
+          res,
+          400,
+          "custom_school_required",
+          "Please enter your previous school name."
+        );
+      }
+
+      newStudent.previousSchool = customSchool;
     }
 
     // The two uploads read different buffers, write different fields, and
@@ -194,12 +238,32 @@ export const registerStudent = async (req, res) => {
       newStudent.identityPhotoURL = req.files.identityPhoto[0].path;
     }
 
-    await newStudent.save();
-    // Best-effort background sync: appendToGoogleSheet fully catches and logs
-    // its own errors and its result is never used here, so awaiting it only
-    // added Google API round-trip latency to every registration response
-    // for no observable benefit.
-    appendToGoogleSheet(newStudent);
+    try {
+      await newStudent.save();
+    } catch (saveError) {
+      const uploadedImages = [
+        passportUpload,
+        identityUpload,
+      ].filter(Boolean);
+
+      await Promise.allSettled(
+        uploadedImages.map((image) =>
+          retryWithBackoff(() =>
+            cloudinary.uploader.destroy(image.public_id)
+          )
+        )
+      );
+
+      throw saveError;
+    }
+    
+    appendToGoogleSheet(newStudent).catch((error) => {
+      logError(
+        "[StudentController] Google Sheets background sync failed",
+        error,
+        req
+      );
+    });
 
     logActivity("REGISTER_SUCCESS", {
       requestId: req.requestId,
