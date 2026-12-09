@@ -166,7 +166,7 @@ export default function Home() {
               </div>
 
               {/* Fixed Bottom Section */}
-              <div className="border-t border-gray-300 p-4 sm:p-6 bg-white rounded-b-2xl">
+              {/* <div className="border-t border-gray-300 p-4 sm:p-6 bg-white rounded-b-2xl">
                 <h3 className="text-lg font-semibold mb-3">
                   Student Performance Report
                 </h3>
@@ -186,6 +186,25 @@ export default function Home() {
                   className="w-full bg-[#00afd0] hover:bg-[#0295b3] text-white"
                 >
                   Go to Login Page
+                </Button>
+              </div> */}
+
+              {/* Navigation to Registration */}
+              <div className="border-t border-gray-300 p-4 sm:p-6 bg-white rounded-b-2xl">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3 text-center">
+                  Register Here for SBTSE (UDAAN) 2027
+                </h3>
+
+                <Button
+                  onClick={() =>
+                    document.getElementById("registration-button")?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "center",
+                    })
+                  }
+                  className="w-full bg-[#00afd0] hover:bg-[#0295b3] text-white"
+                >
+                  Go to Registration
                 </Button>
               </div>
             </div>

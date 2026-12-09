@@ -200,15 +200,26 @@ export default function UdaanAbout({ formMode, registrationOpen, loading, examDa
                 <span style={{ display: "flex", alignItems: "center", gap: 8, }}><Phone size={12} />7766994020</span>
               </div>
               {loading ? (
-                <button className="u-btn-primary" disabled style={{ opacity: 0.6, cursor: "not-allowed" }}>
+                <button
+                  id="registration-button"
+                  className="u-btn-primary"
+                  disabled
+                  style={{ opacity: 0.6, cursor: "not-allowed" }}
+                >
                   Loading...
                 </button>
               ) : !registrationOpen ? (
-                <button className="u-btn-primary" disabled style={{ opacity: 0.55, cursor: "not-allowed" }}>
+                <button
+                  id="registration-button"
+                  className="u-btn-primary"
+                  disabled
+                  style={{ opacity: 0.55, cursor: "not-allowed" }}
+                >
                   Registration Closed
                 </button>
               ) : isSignedIn ? (
                 <button
+                  id="registration-button"
                   className="u-btn-primary"
                   onClick={() => navigate("/register")}
                 >
@@ -216,6 +227,7 @@ export default function UdaanAbout({ formMode, registrationOpen, loading, examDa
                 </button>
               ) : (
                 <button
+                  id="registration-button"
                   className="u-btn-primary"
                   onClick={() =>
                     openSignIn({
