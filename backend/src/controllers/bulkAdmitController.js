@@ -154,18 +154,20 @@ export const bulkSendAdmitCards = async (req, res) => {
           // Generate PDF buffer
           const pdfBuffer = await createAdmitCardBuffer(student, examDate);
 
+          const examYear = examDate ? new Date(`${examDate}T00:00:00`).getFullYear() : null;
+
           // Send email
           const emailResult = await sendEmail({
             from: `British School - Gurukul <noreply@bsgurukul.com>`,
             to: student.email,
-            subject: `Admit Card for UDAAN ${currentYear}`,
+            subject: examYear ? `Admit Card for UDAAN ${examYear}` : "Admit Card for UDAAN",
             html: `
               <p>Dear <b>${student.studentName}</b>,</p>
               <p>1. Please download and print your Admit Card attached below for the exam.</p>
               <p>2. <b>Exam Date:</b> ${examDate}</p>
               <p>3. <b>Test Venue:</b> ${student.testCentre}</p>
-              <p>4. <b>Exam Time:</b> 10:00 AM</p>
-              <p>4. <b>Reporting Time:</b> 09:00 AM</p>
+              <p>4. <b>Exam Time:</b> 11:00 AM</p>
+              <p>4. <b>Reporting Time:</b> 10:00 AM</p>
               <br/>
               <p>5. In case of any difficulty, please contact @ 7766994020, 7766994006</p>
               <br/>
